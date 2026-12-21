@@ -3,6 +3,8 @@
 Нативное Android‑приложение (Kotlin + Jetpack Compose, Material 3) для ежедневного учёта
 отремонтированных автомобилей и их стоимости.
 
+**Скачать APK для Android:** [последний релиз](https://github.com/alexkam506/AvtoUchet/releases/latest)
+
 ## Возможности
 
 - **Каждый день — отдельная страница.** Дата выбирается стрелками, календарём (DatePicker)
