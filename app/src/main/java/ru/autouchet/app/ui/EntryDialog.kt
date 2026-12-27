@@ -42,10 +42,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ru.autouchet.app.data.RepairEntry
+import ru.autouchet.app.util.WorkList
 import ru.autouchet.app.util.parseAmount
 import java.util.Locale
 import kotlin.math.abs
@@ -59,7 +61,9 @@ fun EntryDialog(
 ) {
     var car by rememberSaveable { mutableStateOf(entry?.car ?: "") }
     var plate by rememberSaveable { mutableStateOf(entry?.plate ?: "") }
-    var work by rememberSaveable { mutableStateOf(entry?.work ?: "") }
+    var workValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(WorkList.initialValue(entry?.work ?: ""))
+    }
     var costText by rememberSaveable { mutableStateOf(entry?.let { formatCostForInput(it.cost) } ?: "") }
     var carError by rememberSaveable { mutableStateOf(false) }
     var costError by rememberSaveable { mutableStateOf(false) }
@@ -75,7 +79,8 @@ fun EntryDialog(
         carError = !carOk
         costError = cost == null
         if (carOk && cost != null) {
-            onSave(car.trim(), plate.trim().uppercase(), work.trim(), cost)
+            val work = WorkList.normalizeForSave(workValue.text)
+            onSave(car.trim(), plate.trim().uppercase(), work, cost)
         }
     }
 
@@ -157,17 +162,19 @@ fun EntryDialog(
                 )
 
                 OutlinedTextField(
-                    value = work,
-                    onValueChange = { work = it },
+                    value = workValue,
+                    onValueChange = { newValue ->
+                        workValue = WorkList.onValueChange(workValue, newValue)
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Выполненные работы") },
                     placeholder = { Text("Замена масла, фильтров…") },
-                    minLines = 2,
-                    maxLines = 4,
+                    supportingText = { Text("Ввод на клавиатуре — новый пункт списка") },
+                    minLines = 3,
+                    maxLines = 8,
                     shape = RoundedCornerShape(14.dp),
                     keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Next
+                        capitalization = KeyboardCapitalization.Sentences
                     )
                 )
 
