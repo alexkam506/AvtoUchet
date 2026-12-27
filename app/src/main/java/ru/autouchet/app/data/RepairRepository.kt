@@ -19,6 +19,13 @@ class RepairRepository(context: Context) {
         prefs.edit().putString(KEY_DAYS, serialize(days)).apply()
     }
 
+    fun loadReportPeriod(): ReportPeriod =
+        ReportPeriod.fromKey(prefs.getString(KEY_REPORT_PERIOD, null))
+
+    fun saveReportPeriod(period: ReportPeriod) {
+        prefs.edit().putString(KEY_REPORT_PERIOD, period.key).apply()
+    }
+
     private fun parse(raw: String): Map<LocalDate, DayRecord> {
         val root = JSONObject(raw)
         val result = mutableMapOf<LocalDate, DayRecord>()
@@ -87,5 +94,6 @@ class RepairRepository(context: Context) {
     private companion object {
         const val PREFS_NAME = "autouchet_store"
         const val KEY_DAYS = "days_json"
+        const val KEY_REPORT_PERIOD = "report_period"
     }
 }

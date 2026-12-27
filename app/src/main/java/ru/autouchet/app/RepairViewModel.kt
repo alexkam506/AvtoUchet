@@ -16,6 +16,7 @@ import ru.autouchet.app.calendar.CalendarSync
 import ru.autouchet.app.data.DayRecord
 import ru.autouchet.app.data.RepairEntry
 import ru.autouchet.app.data.RepairRepository
+import ru.autouchet.app.data.ReportPeriod
 import ru.autouchet.app.util.formatMoney
 import java.time.LocalDate
 
@@ -34,6 +35,9 @@ class RepairViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _syncing = MutableStateFlow(false)
     val syncing = _syncing.asStateFlow()
+
+    private val _reportPeriod = MutableStateFlow(repository.loadReportPeriod())
+    val reportPeriod = _reportPeriod.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages = _messages.asSharedFlow()
@@ -128,6 +132,13 @@ class RepairViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(closedAt = null)
         }
         notify("День снова открыт — можно вносить изменения")
+    }
+
+    fun selectReportPeriod(period: ReportPeriod) {
+        if (_reportPeriod.value != period) {
+            _reportPeriod.value = period
+            repository.saveReportPeriod(period)
+        }
     }
 
     fun syncToCalendar(date: LocalDate) {

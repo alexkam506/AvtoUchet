@@ -72,6 +72,7 @@ fun formatWeekdayShort(date: LocalDate): String =
     date.format(WEEKDAY_SHORT).replace(".", "").replaceFirstChar { it.titlecase(RU) }
 
 fun formatPeriod(start: LocalDate, end: LocalDate): String = when {
+    start == end -> formatDateFull(end)
     start.year != end.year -> "${formatDateFull(start)} — ${formatDateFull(end)}"
     start.month == end.month -> "${start.dayOfMonth} – ${formatDateFull(end)}"
     else -> "${formatDayShort(start)} – ${formatDateFull(end)}"

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
@@ -44,7 +45,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -66,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.autouchet.app.data.DayRecord
 import ru.autouchet.app.data.RepairEntry
+import ru.autouchet.app.data.ReportPeriod
 import ru.autouchet.app.util.formatDayShort
 import ru.autouchet.app.util.formatDayTitle
 import ru.autouchet.app.util.formatMoney
@@ -93,6 +96,7 @@ fun MainScreen(
     selectedDate: LocalDate,
     today: LocalDate,
     syncing: Boolean,
+    reportPeriod: ReportPeriod,
     snackbarHostState: SnackbarHostState,
     onSelectDate: (LocalDate) -> Unit,
     onShiftDay: (Long) -> Unit,
@@ -104,11 +108,13 @@ fun MainScreen(
     onReopenDay: (LocalDate) -> Unit,
     onRequestSync: (LocalDate) -> Unit,
     onOpenInCalendar: (LocalDate) -> Unit,
-    onOpenReport: () -> Unit
+    onOpenReport: (ReportPeriod) -> Unit
 ) {
     val record = days[selectedDate] ?: DayRecord()
+    val canAdd = !record.isClosed
 
     var showEntryDialog by remember { mutableStateOf(false) }
+    var showReportPeriodDialog by rememberSaveable { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<RepairEntry?>(null) }
     var deletingEntry by remember { mutableStateOf<RepairEntry?>(null) }
     var showCloseDialog by remember { mutableStateOf(false) }
@@ -147,41 +153,75 @@ fun MainScreen(
                 )
             )
         },
-        floatingActionButton = {
-            if (!record.isClosed) {
-                ExtendedFloatingActionButton(
-                    onClick = {
-                        editingEntry = null
-                        showEntryDialog = true
-                    },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("Добавить ремонт", fontWeight = FontWeight.SemiBold) }
-                )
-            }
-        },
         bottomBar = {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shadowElevation = 12.dp
             ) {
-                Button(
-                    onClick = onOpenReport,
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .height(52.dp),
-                    shape = RoundedCornerShape(16.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.List, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Отчёт за неделю / 2 недели",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    if (canAdd) {
+                        Button(
+                            onClick = {
+                                editingEntry = null
+                                showEntryDialog = true
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.86f),
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Добавить ремонт",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = { showReportPeriodDialog = true },
+                        modifier = Modifier
+                            .then(if (canAdd) Modifier else Modifier.weight(1f))
+                            .height(52.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.List,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Отчёт",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = "Выбрать период",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
@@ -190,7 +230,7 @@ fun MainScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "navigator") {
@@ -257,6 +297,17 @@ fun MainScreen(
                 item(key = "closed") { ClosedDayNote(record) }
             }
         }
+    }
+
+    if (showReportPeriodDialog) {
+        ReportPeriodDialog(
+            selected = reportPeriod,
+            onSelect = { period ->
+                showReportPeriodDialog = false
+                onOpenReport(period)
+            },
+            onDismiss = { showReportPeriodDialog = false }
+        )
     }
 
     if (showEntryDialog) {

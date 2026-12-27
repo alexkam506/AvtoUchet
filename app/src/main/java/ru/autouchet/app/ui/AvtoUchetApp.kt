@@ -5,7 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,12 +25,12 @@ fun AvtoUchetApp(
     val selectedDate by viewModel.selectedDate.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
     val syncing by viewModel.syncing.collectAsStateWithLifecycle()
+    val reportPeriod by viewModel.reportPeriod.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
 
     var showReport by rememberSaveable { mutableStateOf(false) }
-    var reportEndEpochDay by rememberSaveable { mutableLongStateOf(-1L) }
-    var reportPeriodDays by rememberSaveable { mutableIntStateOf(7) }
+    var reportAnchorEpochDay by rememberSaveable { mutableLongStateOf(-1L) }
     var pendingCalendarDate by remember { mutableStateOf<LocalDate?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -58,17 +57,17 @@ fun AvtoUchetApp(
     }
 
     if (showReport) {
-        val endDate = if (reportEndEpochDay < 0L) today else LocalDate.ofEpochDay(reportEndEpochDay)
+        val anchor = if (reportAnchorEpochDay < 0L) today else LocalDate.ofEpochDay(reportAnchorEpochDay)
         ReportScreen(
             days = days,
-            endDate = endDate,
+            anchorDate = anchor,
             today = today,
-            periodDays = reportPeriodDays,
+            period = reportPeriod,
             snackbarHostState = snackbarHostState,
-            onPeriodChange = { reportPeriodDays = it },
-            onShiftWindow = { delta ->
-                val next = endDate.plusDays(delta)
-                reportEndEpochDay = (if (next.isAfter(today)) today else next).toEpochDay()
+            onPeriodChange = viewModel::selectReportPeriod,
+            onShift = { direction ->
+                val next = shiftReportAnchor(anchor, reportPeriod, direction)
+                reportAnchorEpochDay = (if (next.isAfter(today)) today else next).toEpochDay()
             },
             onBack = { showReport = false },
             onOpenDay = { date ->
@@ -82,6 +81,7 @@ fun AvtoUchetApp(
             selectedDate = selectedDate,
             today = today,
             syncing = syncing,
+            reportPeriod = reportPeriod,
             snackbarHostState = snackbarHostState,
             onSelectDate = viewModel::selectDate,
             onShiftDay = viewModel::shiftDay,
@@ -97,8 +97,9 @@ fun AvtoUchetApp(
                     viewModel.notify("На устройстве не найдено приложение календаря")
                 }
             },
-            onOpenReport = {
-                reportEndEpochDay = selectedDate.toEpochDay()
+            onOpenReport = { period ->
+                viewModel.selectReportPeriod(period)
+                reportAnchorEpochDay = selectedDate.toEpochDay()
                 showReport = true
             }
         )

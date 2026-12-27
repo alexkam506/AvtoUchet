@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.autouchet.app.data.DayRecord
+import ru.autouchet.app.data.ReportPeriod
 import ru.autouchet.app.util.formatDayTitle
 import ru.autouchet.app.util.formatMoney
 import ru.autouchet.app.util.formatMoneyCompact
@@ -56,32 +57,96 @@ import ru.autouchet.app.util.formatPeriod
 import ru.autouchet.app.util.formatWeekdayShort
 import ru.autouchet.app.util.pluralCars
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+
+/** Рассчитанное окно отчёта: какие дни показываем и как подписываем. */
+internal data class ReportWindow(
+    val startDate: LocalDate,
+    val endDate: LocalDate,
+    val dates: List<LocalDate>,
+    val canGoForward: Boolean,
+    val title: String,
+    val totalTitle: String,
+    val subtitle: String
+)
+
+/** Сдвиг окна отчёта стрелками: на неделю, две недели или один календарный месяц. */
+internal fun shiftReportAnchor(anchor: LocalDate, period: ReportPeriod, direction: Int): LocalDate =
+    when (period) {
+        ReportPeriod.WEEK -> anchor.plusDays(7L * direction)
+        ReportPeriod.TWO_WEEKS -> anchor.plusDays(14L * direction)
+        ReportPeriod.MONTH -> anchor.plusMonths(direction.toLong())
+    }
+
+/**
+ * Строит окно отчёта:
+ * - неделя — последние 7 дней по [anchor];
+ * - 2 недели — последние 14 дней по [anchor];
+ * - месяц — календарный месяц, в котором находится [anchor] (для текущего месяца — по сегодняшний день).
+ */
+internal fun buildReportWindow(period: ReportPeriod, anchor: LocalDate, today: LocalDate): ReportWindow {
+    val safeAnchor = if (anchor.isAfter(today)) today else anchor
+    return when (period) {
+        ReportPeriod.WEEK -> trailingWindow(safeAnchor, 7, "Отчёт за неделю", today)
+        ReportPeriod.TWO_WEEKS -> trailingWindow(safeAnchor, 14, "Отчёт за 2 недели", today)
+        ReportPeriod.MONTH -> {
+            val month = YearMonth.from(safeAnchor)
+            val first = month.atDay(1)
+            val lastDay = month.atEndOfMonth()
+            val end = if (lastDay.isAfter(today)) today else lastDay
+            val dayCount = ChronoUnit.DAYS.between(first, end).toInt().coerceAtLeast(0)
+            val dates = (0..dayCount).map { first.plusDays(it.toLong()) }
+            ReportWindow(
+                startDate = first,
+                endDate = end,
+                dates = dates,
+                canGoForward = month.isBefore(YearMonth.from(today)),
+                title = "Отчёт за месяц",
+                totalTitle = "Итого за месяц",
+                subtitle = "Календарный месяц"
+            )
+        }
+    }
+}
+
+private fun trailingWindow(anchor: LocalDate, days: Int, title: String, today: LocalDate): ReportWindow {
+    val end = anchor
+    val start = end.minusDays((days - 1).toLong())
+    return ReportWindow(
+        startDate = start,
+        endDate = end,
+        dates = (0L until days.toLong()).map { start.plusDays(it) },
+        canGoForward = end.isBefore(today),
+        title = title,
+        totalTitle = "Итого за $days дней",
+        subtitle = if (end == today) "Последние $days дней" else "$days дней"
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportScreen(
     days: Map<LocalDate, DayRecord>,
-    endDate: LocalDate,
+    anchorDate: LocalDate,
     today: LocalDate,
-    periodDays: Int,
+    period: ReportPeriod,
     snackbarHostState: SnackbarHostState,
-    onPeriodChange: (Int) -> Unit,
-    onShiftWindow: (Long) -> Unit,
+    onPeriodChange: (ReportPeriod) -> Unit,
+    onShift: (Int) -> Unit,
     onBack: () -> Unit,
     onOpenDay: (LocalDate) -> Unit
 ) {
     BackHandler(onBack = onBack)
 
-    val startDate = endDate.minusDays((periodDays - 1).toLong())
-    val dateList = remember(startDate, periodDays) {
-        (0L until periodDays.toLong()).map { startDate.plusDays(it) }
-    }
+    val window = remember(period, anchorDate, today) { buildReportWindow(period, anchorDate, today) }
+    val dateList = window.dates
     val records = dateList.map { days[it] ?: DayRecord() }
     val totals = records.map { it.total }
     val grandTotal = totals.sum()
     val totalCars = records.sumOf { it.entries.size }
     val openDays = records.count { it.entries.isNotEmpty() && !it.isClosed }
-    val avgPerDay = grandTotal / periodDays
+    val avgPerDay = if (dateList.isNotEmpty()) grandTotal / dateList.size else 0.0
     val avgCheck = if (totalCars > 0) grandTotal / totalCars else 0.0
 
     Scaffold(
@@ -92,12 +157,12 @@ fun ReportScreen(
                 title = {
                     Column {
                         Text(
-                            text = reportTitle(periodDays),
+                            text = window.title,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = formatPeriod(startDate, endDate),
+                            text = formatPeriod(window.startDate, window.endDate),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -123,12 +188,10 @@ fun ReportScreen(
         ) {
             item(key = "period") {
                 PeriodSwitcher(
-                    startDate = startDate,
-                    endDate = endDate,
-                    today = today,
-                    periodDays = periodDays,
+                    window = window,
+                    period = period,
                     onPeriodChange = onPeriodChange,
-                    onShiftWindow = onShiftWindow
+                    onShift = onShift
                 )
             }
             item(key = "total") {
@@ -138,7 +201,7 @@ fun ReportScreen(
                     avgPerDay = avgPerDay,
                     avgCheck = avgCheck,
                     openDays = openDays,
-                    periodDays = periodDays
+                    totalTitle = window.totalTitle
                 )
             }
             item(key = "chart") {
@@ -171,15 +234,11 @@ fun ReportScreen(
 
 @Composable
 private fun PeriodSwitcher(
-    startDate: LocalDate,
-    endDate: LocalDate,
-    today: LocalDate,
-    periodDays: Int,
-    onPeriodChange: (Int) -> Unit,
-    onShiftWindow: (Long) -> Unit
+    window: ReportWindow,
+    period: ReportPeriod,
+    onPeriodChange: (ReportPeriod) -> Unit,
+    onShift: (Int) -> Unit
 ) {
-    val canGoForward = endDate.isBefore(today)
-    val periodLabel = if (periodDays == 7) "7 дней" else "14 дней"
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
@@ -195,28 +254,23 @@ private fun PeriodSwitcher(
                     .padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                PeriodChip(
-                    text = "Неделя",
-                    selected = periodDays == 7,
-                    onClick = { onPeriodChange(7) },
-                    modifier = Modifier.weight(1f)
-                )
-                PeriodChip(
-                    text = "2 недели",
-                    selected = periodDays == 14,
-                    onClick = { onPeriodChange(14) },
-                    modifier = Modifier.weight(1f)
-                )
+                ReportPeriod.entries.forEach { option ->
+                    PeriodChip(
+                        text = periodShortTitle(option),
+                        selected = option == period,
+                        onClick = { onPeriodChange(option) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { onShiftWindow(-periodDays.toLong()) }) {
+                IconButton(onClick = { onShift(-1) }) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Предыдущие $periodLabel"
+                        contentDescription = "Предыдущий период"
                     )
                 }
                 Column(
@@ -224,22 +278,22 @@ private fun PeriodSwitcher(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = formatPeriod(startDate, endDate),
+                        text = formatPeriod(window.startDate, window.endDate),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = if (endDate == today) "Последние $periodLabel" else periodLabel,
+                        text = window.subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(onClick = { onShiftWindow(periodDays.toLong()) }, enabled = canGoForward) {
+                IconButton(onClick = { onShift(1) }, enabled = window.canGoForward) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "Следующие $periodLabel",
-                        tint = if (canGoForward) {
+                        contentDescription = "Следующий период",
+                        tint = if (window.canGoForward) {
                             MaterialTheme.colorScheme.onSurface
                         } else {
                             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
@@ -275,10 +329,11 @@ private fun PeriodChip(
     ) {
         Text(
             text = text,
-            modifier = Modifier.padding(vertical = 8.dp),
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            maxLines = 1
         )
     }
 }
@@ -290,7 +345,7 @@ private fun ReportTotalCard(
     avgPerDay: Double,
     avgCheck: Double,
     openDays: Int,
-    periodDays: Int
+    totalTitle: String
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -302,7 +357,7 @@ private fun ReportTotalCard(
                 .padding(20.dp)
         ) {
             Text(
-                text = "Итого за $periodDays дней",
+                text = totalTitle,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
@@ -391,7 +446,7 @@ private fun ReportChartCard(
     val spacing = 4.dp
     val chartScroll = rememberScrollState()
     LaunchedEffect(dateList.firstOrNull(), dateList.lastOrNull()) {
-        // Для двух недель показываем сразу конец периода (сегодня), а не начало.
+        // Длинный график открываем сразу на конце периода (сегодня), а не на его начале.
         chartScroll.scrollTo(Int.MAX_VALUE)
     }
     Surface(
@@ -606,6 +661,3 @@ private fun daySubtitle(record: DayRecord): String {
     val base = "$count ${pluralCars(count)}"
     return if (record.isClosed) "$base · день закрыт" else "$base · день открыт"
 }
-
-private fun reportTitle(periodDays: Int): String =
-    if (periodDays == 14) "Отчёт за 2 недели" else "Отчёт за неделю"
