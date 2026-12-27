@@ -3,7 +3,9 @@ package ru.autouchet.app
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -17,7 +19,14 @@ import ru.autouchet.app.data.DayRecord
 import ru.autouchet.app.data.RepairEntry
 import ru.autouchet.app.data.RepairRepository
 import ru.autouchet.app.data.ReportPeriod
+import ru.autouchet.app.update.AppUpdater
+import ru.autouchet.app.update.InstallResult
+import ru.autouchet.app.update.UpdateCheckResult
+import ru.autouchet.app.update.UpdateException
+import ru.autouchet.app.update.UpdateInfo
+import ru.autouchet.app.update.UpdateState
 import ru.autouchet.app.util.formatMoney
+import java.io.File
 import java.time.LocalDate
 
 class RepairViewModel(app: Application) : AndroidViewModel(app) {
@@ -39,10 +48,22 @@ class RepairViewModel(app: Application) : AndroidViewModel(app) {
     private val _reportPeriod = MutableStateFlow(repository.loadReportPeriod())
     val reportPeriod = _reportPeriod.asStateFlow()
 
+    private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val updateState = _updateState.asStateFlow()
+    private var updateJob: Job? = null
+    private val currentVersion: String by lazy { AppUpdater.currentVersion(app) }
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages = _messages.asSharedFlow()
 
     private val syncMutex = Mutex()
+
+    init {
+        // После успешного обновления старый APK больше не нужен.
+        viewModelScope.launch(Dispatchers.IO) {
+            AppUpdater.cleanupOldUpdates(getApplication())
+        }
+    }
 
     /** Вызывается при возвращении в приложение: если наступил новый день — открываем его. */
     fun refreshToday() {
@@ -55,6 +76,103 @@ class RepairViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         syncOnResume()
+        refreshInstallPermission()
+    }
+
+    /** Проверяет на GitHub, есть ли версия новее установленной. */
+    fun checkForUpdates() {
+        val state = _updateState.value
+        if (state is UpdateState.Checking || state is UpdateState.Downloading) return
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            _updateState.value = UpdateState.Checking
+            val result = AppUpdater.checkForUpdates(currentVersion)
+            if (_updateState.value !is UpdateState.Checking) return@launch
+            _updateState.value = when (result) {
+                is UpdateCheckResult.UpToDate -> UpdateState.UpToDate(result.latestVersion)
+                is UpdateCheckResult.Available -> UpdateState.Available(result.info)
+                is UpdateCheckResult.Error -> UpdateState.Failed(result.message)
+            }
+        }
+    }
+
+    /** Загружает APK доступного обновления во временную папку приложения. */
+    fun downloadUpdate() {
+        val available = _updateState.value as? UpdateState.Available ?: return
+        val info = available.info
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            _updateState.value = UpdateState.Downloading(info, 0)
+            try {
+                val file = AppUpdater.downloadApk(getApplication(), info) { percent ->
+                    val current = _updateState.value
+                    if (current is UpdateState.Downloading && current.info == info) {
+                        _updateState.value = current.copy(progress = percent)
+                    }
+                }
+                if (_updateState.value is UpdateState.Downloading) {
+                    _updateState.value = UpdateState.ReadyToInstall(info, file)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: UpdateException) {
+                failDownloadIfActive(info, e.message ?: "Не удалось загрузить обновление. Попробуйте ещё раз.")
+            } catch (e: Exception) {
+                failDownloadIfActive(info, "Не удалось загрузить обновление. Попробуйте ещё раз.")
+            }
+        }
+    }
+
+    private fun failDownloadIfActive(info: UpdateInfo, message: String) {
+        val current = _updateState.value
+        if (current is UpdateState.Downloading && current.info == info) {
+            _updateState.value = UpdateState.Failed(message)
+        }
+    }
+
+    /** Открывает системный установщик; при необходимости сначала ведёт в настройки разрешения. */
+    fun installDownloadedUpdate() {
+        val current = _updateState.value
+        val info: UpdateInfo
+        val file: File
+        when (current) {
+            is UpdateState.ReadyToInstall -> {
+                info = current.info
+                file = current.file
+            }
+            is UpdateState.NeedsInstallPermission -> {
+                info = current.info
+                file = current.file
+            }
+            else -> return
+        }
+        when (val result = AppUpdater.installApk(getApplication(), file)) {
+            InstallResult.Started -> Unit
+            InstallResult.NeedsPermission -> {
+                _updateState.value = UpdateState.NeedsInstallPermission(info, file)
+                notify("Разрешите установку приложений из этого источника")
+            }
+            is InstallResult.Failed -> {
+                _updateState.value = UpdateState.Failed(result.message)
+            }
+        }
+    }
+
+    /** После возвращения из настроек проверяет, выдано ли разрешение на установку. */
+    fun refreshInstallPermission() {
+        val current = _updateState.value
+        if (current is UpdateState.NeedsInstallPermission &&
+            AppUpdater.canInstallPackages(getApplication())
+        ) {
+            _updateState.value = UpdateState.ReadyToInstall(current.info, current.file)
+        }
+    }
+
+    /** Закрывает окно обновления, отменяет текущую проверку или загрузку. */
+    fun resetUpdateState() {
+        updateJob?.cancel()
+        updateJob = null
+        _updateState.value = UpdateState.Idle
     }
 
     fun selectDate(date: LocalDate) {

@@ -35,11 +35,13 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -60,7 +62,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -75,11 +76,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.autouchet.app.data.DayRecord
 import ru.autouchet.app.data.RepairEntry
 import ru.autouchet.app.data.ReportPeriod
+import ru.autouchet.app.update.UpdateState
 import ru.autouchet.app.util.formatDayShort
 import ru.autouchet.app.util.formatDayTitle
 import ru.autouchet.app.util.formatMoney
@@ -97,6 +100,8 @@ fun MainScreen(
     today: LocalDate,
     syncing: Boolean,
     reportPeriod: ReportPeriod,
+    appVersion: String,
+    updateState: UpdateState,
     snackbarHostState: SnackbarHostState,
     onSelectDate: (LocalDate) -> Unit,
     onShiftDay: (Long) -> Unit,
@@ -108,6 +113,10 @@ fun MainScreen(
     onReopenDay: (LocalDate) -> Unit,
     onRequestSync: (LocalDate) -> Unit,
     onOpenInCalendar: (LocalDate) -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onResetUpdate: () -> Unit,
     onOpenReport: (ReportPeriod) -> Unit
 ) {
     val record = days[selectedDate] ?: DayRecord()
@@ -115,6 +124,7 @@ fun MainScreen(
 
     var showEntryDialog by remember { mutableStateOf(false) }
     var showReportPeriodDialog by rememberSaveable { mutableStateOf(false) }
+    var showAboutDialog by rememberSaveable { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<RepairEntry?>(null) }
     var deletingEntry by remember { mutableStateOf<RepairEntry?>(null) }
     var showCloseDialog by remember { mutableStateOf(false) }
@@ -124,9 +134,17 @@ fun MainScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = { showAboutDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "О программе и обновления"
+                        )
+                    }
+                },
                 title = {
-                    Column {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = "АвтоУчёт",
                             style = MaterialTheme.typography.titleLarge,
@@ -135,7 +153,10 @@ fun MainScreen(
                         Text(
                             text = formatDayTitle(selectedDate),
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -297,6 +318,20 @@ fun MainScreen(
                 item(key = "closed") { ClosedDayNote(record) }
             }
         }
+    }
+
+    if (showAboutDialog) {
+        AboutUpdateDialog(
+            currentVersion = appVersion,
+            state = updateState,
+            onDismiss = {
+                onResetUpdate()
+                showAboutDialog = false
+            },
+            onCheckUpdates = onCheckUpdates,
+            onDownloadUpdate = onDownloadUpdate,
+            onInstallUpdate = onInstallUpdate
+        )
     }
 
     if (showReportPeriodDialog) {

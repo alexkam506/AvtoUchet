@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.autouchet.app.RepairViewModel
 import ru.autouchet.app.calendar.CalendarSync
+import ru.autouchet.app.update.AppUpdater
 import java.time.LocalDate
 
 @Composable
@@ -26,8 +27,10 @@ fun AvtoUchetApp(
     val today by viewModel.today.collectAsStateWithLifecycle()
     val syncing by viewModel.syncing.collectAsStateWithLifecycle()
     val reportPeriod by viewModel.reportPeriod.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val appVersion = remember(context) { AppUpdater.currentVersion(context) }
 
     var showReport by rememberSaveable { mutableStateOf(false) }
     var reportAnchorEpochDay by rememberSaveable { mutableLongStateOf(-1L) }
@@ -82,6 +85,8 @@ fun AvtoUchetApp(
             today = today,
             syncing = syncing,
             reportPeriod = reportPeriod,
+            appVersion = appVersion,
+            updateState = updateState,
             snackbarHostState = snackbarHostState,
             onSelectDate = viewModel::selectDate,
             onShiftDay = viewModel::shiftDay,
@@ -97,6 +102,10 @@ fun AvtoUchetApp(
                     viewModel.notify("На устройстве не найдено приложение календаря")
                 }
             },
+            onCheckUpdates = viewModel::checkForUpdates,
+            onDownloadUpdate = viewModel::downloadUpdate,
+            onInstallUpdate = viewModel::installDownloadedUpdate,
+            onResetUpdate = viewModel::resetUpdateState,
             onOpenReport = { period ->
                 viewModel.selectReportPeriod(period)
                 reportAnchorEpochDay = selectedDate.toEpochDay()
