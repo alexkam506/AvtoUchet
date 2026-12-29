@@ -149,7 +149,14 @@ object WorkList {
         } else {
             TextRange(mappedEnd, mappedStart)
         }
-        return TextFieldValue(formatted, selection)
+        // Сохраняем область ввода клавиатуры (composition), иначе подсказки и автозамена
+        // вставляют слово поверх уже набранного фрагмента и он дублируется.
+        val composition = newValue.composition?.let { range ->
+            val start = mapPosition(range.start)
+            val end = mapPosition(range.end)
+            if (start <= end) TextRange(start, end) else TextRange(end, start)
+        }
+        return TextFieldValue(formatted, selection, composition)
     }
 
     private fun removeLine(remaining: List<Line>, removedIndex: Int): TextFieldValue {
@@ -158,8 +165,11 @@ object WorkList {
         // Курсор — в конец предыдущего пункта (или в начало следующего, если удалён первый).
         val targetContentEnd: Int = if (removedIndex > 0) {
             val newIndex = removedIndex - 1
-            val prefix = "${newIndex + 1}. ".length
-            prefix + items[newIndex].length
+            var offset = 0
+            for (index in 0 until newIndex) {
+                offset += "${index + 1}. ".length + items[index].length + 1
+            }
+            offset + "${newIndex + 1}. ".length + items[newIndex].length
         } else {
             if (items.isNotEmpty()) "1. ".length else formatted.length
         }
