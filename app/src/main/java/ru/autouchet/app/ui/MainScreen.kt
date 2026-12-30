@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import ru.autouchet.app.data.DayRecord
 import ru.autouchet.app.data.RepairEntry
 import ru.autouchet.app.data.ReportPeriod
+import ru.autouchet.app.data.WorkLine
 import ru.autouchet.app.update.UpdateState
 import ru.autouchet.app.util.formatDayShort
 import ru.autouchet.app.util.formatDayTitle
@@ -106,7 +107,7 @@ fun MainScreen(
     onSelectDate: (LocalDate) -> Unit,
     onShiftDay: (Long) -> Unit,
     onToday: () -> Unit,
-    onAddEntry: (LocalDate, String, String, String, Double) -> Unit,
+    onAddEntry: (LocalDate, String, String, List<WorkLine>) -> Unit,
     onUpdateEntry: (LocalDate, RepairEntry) -> Unit,
     onDeleteEntry: (LocalDate, String) -> Unit,
     onCloseDay: (LocalDate) -> Unit,
@@ -352,14 +353,14 @@ fun MainScreen(
                 showEntryDialog = false
                 editingEntry = null
             },
-            onSave = { car, plate, work, cost ->
+            onSave = { car, plate, workLines ->
                 val editing = editingEntry
                 if (editing == null) {
-                    onAddEntry(selectedDate, car, plate, work, cost)
+                    onAddEntry(selectedDate, car, plate, workLines)
                 } else {
                     onUpdateEntry(
                         selectedDate,
-                        editing.copy(car = car, plate = plate, work = work, cost = cost)
+                        editing.copy(car = car, plate = plate, workLines = workLines)
                     )
                 }
                 showEntryDialog = false

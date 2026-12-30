@@ -2,6 +2,12 @@ package ru.autouchet.app.data
 
 import java.util.UUID
 
+/** Одна строка списка выполненных работ с ценой этой работы. */
+data class WorkLine(
+    val title: String = "",
+    val price: Double = 0.0
+)
+
 /** Одна запись о выполненном ремонте автомобиля. */
 data class RepairEntry(
     val id: String = UUID.randomUUID().toString(),
@@ -9,7 +15,8 @@ data class RepairEntry(
     val plate: String = "",
     val work: String = "",
     val cost: Double,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val workLines: List<WorkLine> = emptyList()
 )
 
 /** Всё, что относится к одному календарному дню. */

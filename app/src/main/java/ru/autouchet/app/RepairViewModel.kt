@@ -19,12 +19,14 @@ import ru.autouchet.app.data.DayRecord
 import ru.autouchet.app.data.RepairEntry
 import ru.autouchet.app.data.RepairRepository
 import ru.autouchet.app.data.ReportPeriod
+import ru.autouchet.app.data.WorkLine
 import ru.autouchet.app.update.AppUpdater
 import ru.autouchet.app.update.InstallResult
 import ru.autouchet.app.update.UpdateCheckResult
 import ru.autouchet.app.update.UpdateException
 import ru.autouchet.app.update.UpdateInfo
 import ru.autouchet.app.update.UpdateState
+import ru.autouchet.app.util.WorkList
 import ru.autouchet.app.util.formatMoney
 import java.io.File
 import java.time.LocalDate
@@ -192,14 +194,16 @@ class RepairViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addEntry(date: LocalDate, car: String, plate: String, work: String, cost: Double) {
+    fun addEntry(date: LocalDate, car: String, plate: String, workLines: List<WorkLine>) {
+        val lines = WorkList.normalizeLines(workLines)
         val changed = mutateDay(date) { record ->
             record.copy(
                 entries = record.entries + RepairEntry(
                     car = car.trim(),
                     plate = plate.trim().uppercase(),
-                    work = work.trim(),
-                    cost = cost
+                    work = WorkList.buildText(lines.map { it.title }),
+                    cost = WorkList.totalCost(lines),
+                    workLines = lines
                 )
             )
         }
@@ -207,6 +211,7 @@ class RepairViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateEntry(date: LocalDate, entry: RepairEntry) {
+        val lines = WorkList.normalizeLines(entry.workLines)
         val changed = mutateDay(date) { record ->
             record.copy(
                 entries = record.entries.map { current ->
@@ -214,7 +219,9 @@ class RepairViewModel(app: Application) : AndroidViewModel(app) {
                         entry.copy(
                             car = entry.car.trim(),
                             plate = entry.plate.trim().uppercase(),
-                            work = entry.work.trim()
+                            work = WorkList.buildText(lines.map { it.title }),
+                            cost = WorkList.totalCost(lines),
+                            workLines = lines
                         )
                     } else {
                         current

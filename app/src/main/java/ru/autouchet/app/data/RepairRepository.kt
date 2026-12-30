@@ -44,13 +44,26 @@ class RepairRepository(context: Context) {
         val array = obj.optJSONArray("entries") ?: JSONArray()
         for (i in 0 until array.length()) {
             val e = array.optJSONObject(i) ?: continue
+            val workLines = mutableListOf<WorkLine>()
+            e.optJSONArray("workLines")?.let { lines ->
+                for (j in 0 until lines.length()) {
+                    val line = lines.optJSONObject(j) ?: continue
+                    val title = line.optString("title").trim()
+                    if (title.isEmpty()) continue
+                    val price = line.optDouble("price", 0.0).let {
+                        if (it.isNaN() || it.isInfinite() || it < 0.0) 0.0 else it
+                    }
+                    workLines += WorkLine(title = title, price = price)
+                }
+            }
             entries += RepairEntry(
                 id = e.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
                 car = e.optString("car"),
                 plate = e.optString("plate"),
                 work = e.optString("work"),
                 cost = e.optDouble("cost", 0.0).let { if (it.isNaN()) 0.0 else it },
-                createdAt = e.optLong("createdAt", 0L)
+                createdAt = e.optLong("createdAt", 0L),
+                workLines = workLines
             )
         }
         return DayRecord(
@@ -68,15 +81,25 @@ class RepairRepository(context: Context) {
             val obj = JSONObject()
             val entries = JSONArray()
             day.entries.forEach { e ->
-                entries.put(
-                    JSONObject()
-                        .put("id", e.id)
-                        .put("car", e.car)
-                        .put("plate", e.plate)
-                        .put("work", e.work)
-                        .put("cost", e.cost)
-                        .put("createdAt", e.createdAt)
-                )
+                val entry = JSONObject()
+                    .put("id", e.id)
+                    .put("car", e.car)
+                    .put("plate", e.plate)
+                    .put("work", e.work)
+                    .put("cost", e.cost)
+                    .put("createdAt", e.createdAt)
+                if (e.workLines.isNotEmpty()) {
+                    val lines = JSONArray()
+                    e.workLines.forEach { line ->
+                        lines.put(
+                            JSONObject()
+                                .put("title", line.title)
+                                .put("price", line.price)
+                        )
+                    }
+                    entry.put("workLines", lines)
+                }
+                entries.put(entry)
             }
             obj.put("entries", entries)
             day.closedAt?.let { obj.put("closedAt", it) }
